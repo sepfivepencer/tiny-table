@@ -1,0 +1,5 @@
+{
+  "name": "Together",
+  "description": "A campus community network with a zero-config interactive demo and an optional Supabase Realtime backend.",
+  "requestFramePermissions": []
+}
