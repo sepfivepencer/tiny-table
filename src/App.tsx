@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { DAYS, KINDS, ME } from './data';
 import { isSeated, seatsLeft } from './reducer';
 import { StoreProvider, useStore } from './store';
+import { isDesktop, openExternal } from './desktop';
 import { HostSheet } from './components/HostSheet';
 import { KindIcon } from './components/KindIcon';
 import { TableArt } from './components/TableArt';
@@ -36,7 +37,7 @@ function HeroTable() {
 function Header() {
   const { state, dispatch } = useStore();
   return (
-    <header className="topbar">
+    <header className="topbar" data-tauri-drag-region>
       <button type="button" className="pill pill--brand" onClick={() => dispatch({ type: 'set_view', view: 'week' })}>
         tiny table
       </button>
@@ -200,7 +201,15 @@ function Shell() {
           <button type="button" className="text-button" onClick={() => dispatch({ type: 'reset' })}>
             <RotateCcw size={12} aria-hidden="true" /> reset demo
           </button>
-          <a className="text-button" href="https://github.com/sepfivepencer/tiny-table">
+          <a
+            className="text-button"
+            href="https://github.com/sepfivepencer/tiny-table"
+            onClick={(event) => {
+              if (!isDesktop) return;
+              event.preventDefault();
+              void openExternal(event.currentTarget.href);
+            }}
+          >
             <Github size={12} aria-hidden="true" /> source
           </a>
         </span>

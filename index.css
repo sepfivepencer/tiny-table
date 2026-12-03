@@ -188,6 +188,16 @@ p {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
+/* In the Mac app the window has no title bar: leave room for the traffic lights. */
+.is-desktop .topbar {
+  inset: 12px 16px auto 84px;
+  pointer-events: auto;
+}
+
+.is-desktop .topbar .pill {
+  -webkit-app-region: no-drag;
+}
+
 /* ───────── Page ───────── */
 .page {
   max-width: 1120px;
