@@ -1,8 +1,8 @@
 {
-  "name": "together-social",
+  "name": "tiny-table",
   "private": true,
-  "version": "2.0.0",
-  "description": "A campus community network with a zero-config demo and an optional Supabase Realtime backend.",
+  "version": "1.0.0",
+  "description": "Small campus plans for three to six people, and a tiny photobook after. A static React app with no backend.",
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -17,13 +17,11 @@
     "check": "npm run typecheck && npm run test && npm run build"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.112.2",
     "lucide-react": "^0.562.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.3",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.3",
@@ -32,7 +30,6 @@
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^5.0.0",
     "jsdom": "^26.1.0",
-    "tailwindcss": "^4.3.3",
     "typescript": "~5.8.2",
     "vite": "^6.4.3",
     "vitest": "^3.2.7"
