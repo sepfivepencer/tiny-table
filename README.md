@@ -46,8 +46,8 @@ xattr -dr com.apple.quarantine "/Applications/tiny table.app"
 **Make a new release:** bump `version` in `src-tauri/tauri.conf.json`, then push a tag. GitHub Actions builds a universal `.dmg` (Apple silicon and Intel) and publishes the release.
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.1
+git push origin v1.0.1
 ```
 
 To run the app locally you need [Rust](https://rustup.rs) and then `npm run app:dev`.

@@ -1,6 +1,6 @@
 [package]
 name = "tiny-table"
-version = "1.0.0"
+version = "1.0.1"
 description = "Small plans for three to six people, and a tiny book after."
 authors = ["sepfivepencer"]
 license = "MIT"
