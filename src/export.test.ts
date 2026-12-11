@@ -82,3 +82,32 @@ describe('album manifest', () => {
     await expect(readAlbumFile(damaged)).rejects.toThrow(/damaged/);
   });
 });
+
+describe('album typography', () => {
+  it('stamps each photo with its date in slashes and embeds only the fonts it needs', async () => {
+    const base = sampleAlbum();
+    const album = { ...base, photos: base.photos.map((photo, i) => ({ ...photo, takenAt: i === 0 ? '2026-12-11T09:30:00' : undefined })) };
+    let asked = '';
+    const html = await (await exportAlbum(album, {
+      quality: 'original',
+      load: async () => new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' }),
+      fonts: async (text) => { asked = text; return "@font-face{font-family:'tt-text';src:url(data:font/ttf;base64,AAAA)}"; },
+    })).text();
+    expect(html).toContain('<time class="stamp" datetime="2026-12-11">2026/12/11</time>');
+    expect(html).toContain('<time class="stamp" datetime="2026-11-08">2026/11/08</time>'); // album date as fallback
+    expect(html).toContain('北岬小径 · 2026/11/08 · 5 张照片');
+    expect(html).not.toMatch(/\d+ 年 \d+ 月/);
+    expect(html).toContain("font-family:'tt-text';src:url(data:font/ttf;base64,AAAA)");
+    expect(asked).toContain(album.title);
+    expect(asked).toContain(album.photos[1].caption);
+  });
+
+  it('still exports when the fonts cannot be loaded', async () => {
+    const html = await (await exportAlbum(sampleAlbum(), {
+      quality: 'original',
+      load: async () => new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' }),
+      fonts: async () => { throw new Error('offline'); },
+    })).text();
+    expect(html).toContain('<figure class="slide"');
+  });
+});

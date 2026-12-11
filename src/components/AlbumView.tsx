@@ -113,7 +113,7 @@ export function AlbumView({ album }: { album: Album }) {
         <p className="sub">{meta}</p>
       </header>
 
-      <Reader photos={album.photos} label={album.title} />
+      <Reader photos={album.photos} label={album.title} albumDate={album.date} />
 
       <div className="edit">
         <section aria-labelledby="photos-label">
