@@ -107,4 +107,34 @@ describe('album manifest', () => {
     const result = await readAlbumFile(html);
     expect(new Uint8Array(await result!.photos[0].arrayBuffer())).toEqual(new Uint8Array([255, 216, 7, 255, 217]));
   });
+
+  it('carries ratings and favourites in the manifest and shows them without JavaScript', async () => {
+    const base = sampleAlbum();
+    const album = { ...base, photos: base.photos.map((photo, i) => (i === 0 ? { ...photo, rating: 4, favorite: true } : i === 1 ? { ...photo, favorite: true } : photo)) };
+    const html = await (await exportAlbum(album, { quality: 'original', load: async (photo) => bytes(album.photos.findIndex((p) => p.id === photo.id)) })).text();
+    const { manifest } = (await readAlbumFile(html))!;
+    expect(manifest.version).toBe(2);
+    expect(manifest.photos[0]).toMatchObject({ rating: 4, favorite: true });
+    expect(manifest.photos[1]).toMatchObject({ favorite: true });
+    expect(manifest.photos[1].rating).toBeUndefined();
+    expect('rating' in manifest.photos[2] || 'favorite' in manifest.photos[2]).toBe(false);
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const marks = [...doc.querySelectorAll('.slide figcaption')].map((el) => el.querySelector('.rt'));
+    expect(marks[0]?.textContent).toBe('★★★★☆♥');
+    expect(marks[0]?.getAttribute('aria-label')).toBe('4 星，收藏');
+    expect(marks[1]?.textContent).toBe('♥');
+    expect(marks[2]).toBeNull();
+  });
+
+  it('opens albums exported before ratings existed, and ignores malformed ratings', async () => {
+    const entry = { caption: '', type: 'image/jpeg', width: 1, height: 1, bytes: 5, sha256: await sha256(bytes(7)) };
+    const manifest = { format: 'tiny-table-album', version: 2, generator: 'tiny table', exportedAt: '', quality: 'original', title: 't', place: '', date: '', photos: [entry, { ...entry, rating: 11, favorite: 'yes' }] };
+    const img = '<img id="pN" src="data:image/jpeg;base64,/9gH/9k=">';
+    const html = `<html><body>${img.replace('N', '0')}${img.replace('N', '1')}<script type="application/json" id="tt-album">${JSON.stringify(manifest)}</script></body></html>`;
+    const result = await readAlbumFile(html);
+    expect(result!.manifest.photos).toHaveLength(2);
+    for (const photo of result!.manifest.photos) {
+      expect('rating' in photo || 'favorite' in photo).toBe(false);
+    }
+  });
 });

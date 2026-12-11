@@ -118,8 +118,20 @@ h1 { font-size: clamp(34px, 5vw, 52px); }
 .slide { flex: 0 0 min(880px, calc(100% - 44px), calc(72vh * var(--ar, 1.5))); margin: 0; scroll-snap-align: center; }
 .slide-photo { position: relative; border-radius: 16px; overflow: hidden; background: var(--bg-2); }
 .slide-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.slide figcaption { display: flex; justify-content: space-between; gap: 16px; padding: 14px 4px 0; font-size: 15px; }
+.slide figcaption { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 4px 0; font-size: 15px; }
 .slide figcaption .muted { white-space: nowrap; }
+.slide-caption { flex: 1; }
+
+/* Rating: five stars and a heart, quiet until set */
+.rating { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+.stars { display: flex; }
+.rating button { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--muted); opacity: 0.55; cursor: pointer; transition: color 0.2s var(--ease), opacity 0.2s var(--ease); }
+.rating button:hover { opacity: 1; }
+.rating button.is-on { opacity: 1; }
+.rating .star.is-on { color: #ff9f0a; }
+.rating .heart.is-on { color: var(--red); }
+.thumb .rating { padding: 0 2px; }
+.thumb .rating button { width: 22px; height: 24px; }
 .reader-nav { display: flex; align-items: center; justify-content: center; gap: 18px; margin-top: 18px; }
 .count { min-width: 5ch; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
 .round { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--fill); }

@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useReducer } from 'react';
 import { reducer } from './reducer';
 import { createInitialState } from './sample';
-import { Action, Album, Photo, State } from './types';
+import { Action, Album, isRating, Photo, State } from './types';
 
 /** Album text only. The photos themselves live in IndexedDB (see db.ts). */
 export const STORAGE_KEY = 'album_v1';
@@ -30,11 +30,21 @@ const isAlbum = (value: unknown): value is Album =>
   && Array.isArray(value.photos)
   && value.photos.every(isPhoto);
 
+/** Albums saved before ratings have none; a malformed rating is dropped rather than losing the album. */
+const cleanRatings = (album: Album): Album => ({
+  ...album,
+  photos: album.photos.map(({ rating, favorite, ...photo }) => ({
+    ...photo,
+    ...(isRating(rating) ? { rating } : {}),
+    ...(favorite === true ? { favorite: true } : {}),
+  })),
+});
+
 export const parseStoredState = (raw: string): State | null => {
   try {
     const value: unknown = JSON.parse(raw);
     if (!isRecord(value) || !Array.isArray(value.albums) || !value.albums.every(isAlbum)) return null;
-    return { albums: value.albums, openAlbumId: null };
+    return { albums: value.albums.map(cleanRatings), openAlbumId: null };
   } catch {
     return null;
   }

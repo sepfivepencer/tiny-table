@@ -1,4 +1,4 @@
-import { Action, Album, State } from './types';
+import { Action, Album, Photo, State } from './types';
 
 export const makeId = (prefix: string) =>
   `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -7,6 +7,12 @@ const updateAlbum = (state: State, albumId: string, update: (album: Album) => Al
   ...state,
   albums: state.albums.map((album) => (album.id === albumId ? update(album) : album)),
 });
+
+const updatePhoto = (state: State, albumId: string, photoId: string, update: (photo: Photo) => Photo): State =>
+  updateAlbum(state, albumId, (album) => ({
+    ...album,
+    photos: album.photos.map((photo) => (photo.id === photoId ? update(photo) : photo)),
+  }));
 
 export const reducer = (state: State, action: Action): State => {
   switch (action.type) {
@@ -74,6 +80,21 @@ export const reducer = (state: State, action: Action): State => {
           photo.id === action.photoId ? { ...photo, caption: action.caption.slice(0, 120) } : photo,
         ),
       }));
+
+    case 'rate_photo': {
+      const rating = Math.round(action.rating);
+      if (!(rating >= 0 && rating <= 5)) return state;
+      return updatePhoto(state, action.albumId, action.photoId, (photo) => {
+        const { rating: _old, ...rest } = photo;
+        return rating === 0 ? rest : { ...rest, rating };
+      });
+    }
+
+    case 'set_favorite':
+      return updatePhoto(state, action.albumId, action.photoId, (photo) => {
+        const { favorite: _old, ...rest } = photo;
+        return action.favorite ? { ...rest, favorite: true } : rest;
+      });
 
     default:
       return state;
