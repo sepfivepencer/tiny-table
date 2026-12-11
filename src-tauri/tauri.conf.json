@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "tiny table",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "identifier": "io.github.sepfivepencer.tinytable",
   "build": {
     "frontendDist": "../dist",
@@ -20,7 +20,7 @@
         "resizable": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "backgroundColor": "#FAFAF9"
+        "backgroundColor": "#FFFFFF"
       }
     ],
     "security": {
@@ -33,8 +33,8 @@
       "app",
       "dmg"
     ],
-    "category": "Lifestyle",
-    "shortDescription": "Small plans for three to six people, and a tiny book after.",
+    "category": "Photography",
+    "shortDescription": "Turn an event's photos into one offline album file.",
     "copyright": "MIT License",
     "icon": [
       "icons/32x32.png",

@@ -48,10 +48,30 @@ function encode(bitmap: ImageBitmap, maxEdge: number, type: string, quality: num
   );
 }
 
-export const makeThumbnail = (bitmap: ImageBitmap) => encode(bitmap, THUMB_EDGE, 'image/jpeg', 0.85);
+export const makeThumbnail = (bitmap: ImageBitmap, edge = THUMB_EDGE) => encode(bitmap, edge, 'image/jpeg', 0.85);
+
+/** A small JPEG of any image the browser can open, for when a file brings no thumbnail of its own. */
+export async function thumbnailOf(blob: Blob, edge: number): Promise<Blob> {
+  const bitmap = await decode(blob);
+  try {
+    return await makeThumbnail(bitmap, edge);
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** Skips the hidden "._" twins macOS leaves on memory cards, and anything that isn't a photo. */
+export const isPhotoFile = (file: File) =>
+  !file.name.startsWith('.') && (LOSSLESS.has(file.type) || HEIC.test(file.type) || HEIC.test(file.name));
+
+export interface ImportOptions {
+  /** Use the file name as the caption. Off for camera files, whose names (DSC_0042) say nothing. */
+  captionFromName?: boolean;
+  takenAt?: string;
+}
 
 /** Prepares one file: privacy-stripped original, thumbnail and its metadata. Nothing is stored yet. */
-export async function prepareFile(file: File): Promise<{ photo: Photo; original: Blob; thumb: Blob }> {
+export async function prepareFile(file: File, options: ImportOptions = {}): Promise<{ photo: Photo; original: Blob; thumb: Blob }> {
   const isHeic = HEIC.test(file.type) || HEIC.test(file.name);
   if (!LOSSLESS.has(file.type) && !isHeic) throw new Error('只支持 JPEG、PNG、WebP 和 HEIC');
 
@@ -80,7 +100,8 @@ export async function prepareFile(file: File): Promise<{ photo: Photo; original:
     return {
       photo: {
         id: makeId('p'),
-        caption: captionFromName(file.name),
+        caption: options.captionFromName === false ? '' : captionFromName(file.name),
+        ...(options.takenAt ? { takenAt: options.takenAt } : {}),
         type,
         bytes: original.size,
         width: bitmap.width,
@@ -95,7 +116,11 @@ export async function prepareFile(file: File): Promise<{ photo: Photo; original:
 }
 
 /** Prepares and stores files one at a time, so a big batch never holds every original in memory at once. */
-export async function importPhotos(files: Iterable<File>, onProgress?: (done: number, total: number) => void): Promise<ImportResult> {
+export async function importPhotos(
+  files: Iterable<File>,
+  onProgress?: (done: number, total: number) => void,
+  options: (file: File, index: number) => ImportOptions = () => ({}),
+): Promise<ImportResult> {
   const list = Array.from(files);
   const result: ImportResult = { photos: [], rejected: [] };
   for (const [index, file] of list.entries()) {
@@ -104,7 +129,7 @@ export async function importPhotos(files: Iterable<File>, onProgress?: (done: nu
       continue;
     }
     try {
-      const { photo, original, thumb } = await prepareFile(file);
+      const { photo, original, thumb } = await prepareFile(file, options(file, index));
       await putBlobs([[blobKey(photo.id, 'original'), original], [blobKey(photo.id, 'thumb'), thumb]]);
       result.photos.push(photo);
     } catch (error) {

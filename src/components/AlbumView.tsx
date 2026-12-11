@@ -1,9 +1,9 @@
 import { ArrowLeft, ArrowRight, ChevronLeft, ImagePlus, Trash2, X } from 'lucide-react';
 import React, { useRef, useState } from 'react';
 import { blobKey, deleteBlobs } from '../db';
-import { saveHtmlFile } from '../desktop';
+import { isDesktop, saveHtmlFile } from '../desktop';
 import { estimateExportBytes, exportAlbum, ExportQuality, formatBytes, LARGE_EXPORT_BYTES } from '../export';
-import { importPhotos } from '../photos/import';
+import { importPhotos, isPhotoFile } from '../photos/import';
 import { useStore } from '../store';
 import { Album, Photo } from '../types';
 import { dateLabel } from './format';
@@ -48,6 +48,7 @@ function Thumb({ album, photo, index }: { album: Album; photo: Photo; index: num
 export function AlbumView({ album }: { album: Album }) {
   const { dispatch } = useStore();
   const input = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
@@ -59,10 +60,11 @@ export function AlbumView({ album }: { album: Album }) {
   const meta = [album.place, dateLabel(album.date), `${album.photos.length} 张照片`].filter(Boolean).join(' · ');
 
   const add = async (files: FileList | File[] | null) => {
-    if (!files || files.length === 0 || busy) return;
+    const list = Array.from(files ?? []).filter(isPhotoFile);
+    if (list.length === 0 || busy) return;
     setBusy(true);
     setNote('正在添加…');
-    const result = await importPhotos(Array.from(files), (done, total) => setNote(`正在添加 ${done} / ${total}…`));
+    const result = await importPhotos(list, (done, total) => setNote(`正在添加 ${done} / ${total}…`));
     dispatch({ type: 'add_photos', albumId: album.id, photos: result.photos });
     const added = result.photos.length;
     setNote([
@@ -71,6 +73,7 @@ export function AlbumView({ album }: { album: Album }) {
     ].filter(Boolean).join(' '));
     setBusy(false);
     if (input.current) input.current.value = '';
+    if (folderInput.current) folderInput.current.value = '';
   };
 
   const onDrop = (event: React.DragEvent) => {
@@ -85,7 +88,9 @@ export function AlbumView({ album }: { album: Album }) {
     try {
       const file = await exportAlbum(album, { quality, onProgress: (done, total) => setNote(`正在打包照片 ${done} / ${total}…`) });
       const result = await saveHtmlFile(fileName(album.title), file);
-      setNote(result === 'saved' ? `已导出 ${formatBytes(file.size)}，用任何浏览器都能离线打开。` : '');
+      setNote(isDesktop
+        ? `已存到「下载」文件夹：${result.split('/').pop()}（${formatBytes(file.size)}），用任何浏览器都能离线打开。`
+        : `已导出 ${formatBytes(file.size)}，用任何浏览器都能离线打开。`);
     } catch (error) {
       setNote(error instanceof Error ? `导出失败：${error.message}` : '导出失败，照片都还在。');
     }
@@ -126,6 +131,18 @@ export function AlbumView({ album }: { album: Album }) {
                 <span>添加照片</span>
                 <small>或拖到这里</small>
               </button>
+              <button type="button" className="text-button folder-button" disabled={busy} onClick={() => folderInput.current?.click()}>
+                选择整个文件夹
+              </button>
+              <input
+                ref={folderInput}
+                type="file"
+                multiple
+                hidden
+                aria-label="选择文件夹"
+                {...{ webkitdirectory: '' }}
+                onChange={(event) => void add(event.target.files)}
+              />
               <input
                 ref={input}
                 type="file"
