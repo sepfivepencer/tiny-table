@@ -1,0 +1,9 @@
+[package]
+name = "tiny-table-media"
+version = "0.1.0"
+description = "Reading camera files for tiny table: embedded previews, capture dates, thumbnails."
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]

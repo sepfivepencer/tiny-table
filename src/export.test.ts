@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { escapeHtml, estimateExportBytes, exportAlbum, LARGE_EXPORT_BYTES, photoExportBytes } from './export';
+import { ALBUM_FORMAT_VERSION, escapeHtml, estimateExportBytes, exportAlbum, LARGE_EXPORT_BYTES, photoExportBytes, readAlbumFile, sha256 } from './export';
 import { sampleAlbum } from './sample';
 import { Photo } from './types';
 
@@ -40,5 +40,45 @@ describe('exportAlbum', () => {
 
   it('escapes all HTML special characters', () => {
     expect(escapeHtml(`<a href="x">'&'</a>`)).toBe('&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;');
+  });
+});
+
+describe('album manifest', () => {
+  const bytes = (n: number) => new Blob([new Uint8Array([255, 216, n, 255, 217])], { type: 'image/jpeg' });
+
+  async function exported(caption = '海边') {
+    const base = sampleAlbum();
+    const album = { ...base, photos: base.photos.map((photo, i) => ({ ...photo, caption: i === 0 ? caption : photo.caption, takenAt: i === 0 ? '2026-11-08T09:30:00' : undefined })) };
+    const html = await (await exportAlbum(album, { quality: 'original', load: async (photo) => bytes(album.photos.findIndex((p) => p.id === photo.id)), now: new Date('2026-12-11T00:00:00Z') })).text();
+    return { album, html };
+  }
+
+  it('reads an exported album back with its text and every photo, byte for byte', async () => {
+    const { album, html } = await exported();
+    const result = await readAlbumFile(html);
+    expect(result).not.toBeNull();
+    const { manifest, photos } = result!;
+    expect(manifest).toMatchObject({ format: 'tiny-table-album', version: ALBUM_FORMAT_VERSION, generator: 'tiny table', quality: 'original', title: album.title, place: album.place, date: album.date, exportedAt: '2026-12-11T00:00:00.000Z' });
+    expect(manifest.photos).toHaveLength(album.photos.length);
+    expect(manifest.photos[0]).toMatchObject({ caption: '海边', takenAt: '2026-11-08T09:30:00', type: 'image/jpeg', bytes: 5 });
+    for (const [i, photo] of photos.entries()) {
+      expect(new Uint8Array(await photo.arrayBuffer())).toEqual(new Uint8Array(await bytes(i).arrayBuffer()));
+      expect(manifest.photos[i].sha256).toBe(await sha256(bytes(i)));
+    }
+  });
+
+  it('keeps the manifest safe when a caption contains markup', async () => {
+    const { html } = await exported('</script><script>alert(1)</script>');
+    expect(html).not.toContain('</script><script>alert(1)');
+    const result = await readAlbumFile(html);
+    expect(result!.manifest.photos[0].caption).toBe('</script><script>alert(1)</script>');
+  });
+
+  it('refuses files it did not make, newer formats and damaged photos', async () => {
+    expect(await readAlbumFile('<html><body>hello</body></html>')).toBeNull();
+    const { html } = await exported();
+    expect(await readAlbumFile(html.replace('"version":1', '"version":99'))).toBeNull();
+    const damaged = html.replace(/(id="p0"[^>]*>)([A-Za-z0-9+/]{4})/, (_, open: string) => `${open}AAAA`);
+    await expect(readAlbumFile(damaged)).rejects.toThrow(/damaged/);
   });
 });

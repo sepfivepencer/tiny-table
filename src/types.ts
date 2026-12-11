@@ -10,6 +10,8 @@ export interface Photo {
   height: number;
   /** Built-in sample photos live at a public path; photos the person adds live in IndexedDB. */
   src?: string;
+  /** Capture time from the camera, "2026-11-08T07:12:30", when known. */
+  takenAt?: string;
 }
 
 export interface Album {

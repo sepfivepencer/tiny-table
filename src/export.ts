@@ -4,6 +4,10 @@
  * Photos are embedded as base64 text, one hidden <script type="text/plain"> per photo. The reader only turns
  * the current page and its neighbours into images, and drops images that scroll far away, so a big album
  * never holds hundreds of decoded photos in memory at once.
+ *
+ * The file also carries a small versioned manifest (<script type="application/json" id="tt-album">) with the
+ * album text and a SHA-256 fingerprint of every photo, so tiny table can open a received album later, keep
+ * editing it, and merge albums without duplicating photos.
  */
 import { dateLabel } from './components/format';
 import { blobKey, getBlob } from './db';
@@ -75,11 +79,65 @@ async function toBase64(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
+export const ALBUM_FORMAT = 'tiny-table-album';
+export const ALBUM_FORMAT_VERSION = 1;
+
+export interface AlbumManifest {
+  format: typeof ALBUM_FORMAT;
+  version: number;
+  generator: string;
+  exportedAt: string;
+  quality: ExportQuality;
+  title: string;
+  place: string;
+  date: string;
+  photos: { caption: string; type: string; width: number; height: number; bytes: number; takenAt?: string; sha256: string }[];
+}
+
+export async function sha256(blob: Blob): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** JSON that is safe inside a <script> element: no "</script>" or "<!--" can appear. */
+const scriptJson = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
+
 export interface ExportOptions {
   quality: ExportQuality;
   onProgress?: (done: number, total: number) => void;
   /** Swappable for tests. */
   load?: (photo: Photo) => Promise<Blob>;
+  now?: Date;
+}
+
+/**
+ * Reads an exported album back: its manifest and the photo bytes, checked against their fingerprints.
+ * Returns null for files tiny table did not make, or from a newer format it does not understand.
+ */
+export async function readAlbumFile(html: string): Promise<{ manifest: AlbumManifest; photos: Blob[] } | null> {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const raw = doc.getElementById('tt-album')?.textContent;
+  if (!raw) return null;
+  let manifest: AlbumManifest;
+  try {
+    manifest = JSON.parse(raw) as AlbumManifest;
+  } catch {
+    return null;
+  }
+  if (manifest?.format !== ALBUM_FORMAT || typeof manifest.version !== 'number' || manifest.version > ALBUM_FORMAT_VERSION) return null;
+  if (!Array.isArray(manifest.photos)) return null;
+  const photos: Blob[] = [];
+  for (const [index, entry] of manifest.photos.entries()) {
+    const data = doc.getElementById(`p${index}`)?.textContent?.trim();
+    if (!data) throw new Error(`Photo ${index + 1} is missing from the file.`);
+    const binary = atob(data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    const blob = new Blob([bytes], { type: entry.type });
+    if ((await sha256(blob)) !== entry.sha256) throw new Error(`Photo ${index + 1} is damaged.`);
+    photos.push(blob);
+  }
+  return { manifest, photos };
 }
 
 /** Builds the file in parts, so the caller can hand a Blob to the save dialog without one giant string. */
@@ -92,14 +150,42 @@ export async function exportAlbum(album: Album, options: ExportOptions): Promise
     return `<figure class="slide" data-i="${index}" style="--ar:${(photo.width / photo.height).toFixed(4)}"><div class="ph" style="aspect-ratio:${photo.width}/${photo.height}"><img alt="${caption}"></div><figcaption><span>${caption}</span><span>${index + 1} / ${album.photos.length}</span></figcaption></figure>`;
   });
   const parts: BlobPart[] = [head(album.title, meta), body(pages)];
+  const manifest: AlbumManifest = {
+    format: ALBUM_FORMAT,
+    version: ALBUM_FORMAT_VERSION,
+    generator: 'tiny table',
+    exportedAt: (options.now ?? new Date()).toISOString(),
+    quality: options.quality,
+    title: album.title,
+    place: album.place,
+    date: album.date,
+    photos: [],
+  };
   for (const [index, photo] of album.photos.entries()) {
     let blob = await load(photo);
-    if (options.quality === 'share' && needsShrink(photo)) blob = await shrink(blob);
+    let { width, height } = photo;
+    if (options.quality === 'share' && needsShrink(photo)) {
+      const shrunk = await shrink(blob);
+      if (shrunk !== blob) {
+        const scale = SHARE_EDGE / Math.max(width, height);
+        [width, height] = [Math.round(width * scale), Math.round(height * scale)];
+      }
+      blob = shrunk;
+    }
+    manifest.photos.push({
+      caption: photo.caption,
+      type: blob.type || photo.type,
+      width,
+      height,
+      bytes: blob.size,
+      ...(photo.takenAt ? { takenAt: photo.takenAt } : {}),
+      sha256: await sha256(blob),
+    });
     // Each photo becomes its own Blob right away, so its text can be freed (and spilled to disk by the browser).
     parts.push(new Blob([`<script type="text/plain" id="p${index}" data-type="${escapeHtml(blob.type || photo.type)}">`, await toBase64(blob), '</script>\n']));
     options.onProgress?.(index + 1, album.photos.length);
   }
-  parts.push(TAIL);
+  parts.push(`<script type="application/json" id="tt-album">${scriptJson(manifest)}</script>\n`, TAIL);
   return new Blob(parts, { type: 'text/html;charset=utf-8' });
 }
 

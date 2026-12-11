@@ -17,7 +17,8 @@ const isPhoto = (value: unknown): value is Photo =>
   && typeof value.bytes === 'number'
   && typeof value.width === 'number'
   && typeof value.height === 'number'
-  && (value.src === undefined || typeof value.src === 'string');
+  && (value.src === undefined || typeof value.src === 'string')
+  && (value.takenAt === undefined || typeof value.takenAt === 'string');
 
 const isAlbum = (value: unknown): value is Album =>
   isRecord(value)
