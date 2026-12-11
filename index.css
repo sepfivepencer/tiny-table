@@ -1,4 +1,12 @@
 /*
+ * Album typefaces (SIL OFL 1.1). The interface stays in system type; only what belongs to the album itself,
+ * its title and captions, is set in LXGW WenKai, and the date under each photo in seven segments like a camera
+ * stamp. See src/fonts/index.ts.
+ */
+@font-face { font-family: 'tt-text'; src: url('./src/fonts/lxgw-wenkai-gb.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'tt-date'; src: url('./src/fonts/tt-date.woff2') format('woff2'); font-display: block; }
+
+/*
  * Album — design tokens
  * Quiet and premium: white and #f5f5f7 by day, black and #1d1d1f by night, system type,
  * large photos with soft corners, one blue for actions, one slow ease for every movement.
@@ -17,6 +25,8 @@
   --glass: rgba(255, 255, 255, 0.78);
   --sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'PingFang SC', 'Helvetica Neue',
     'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
+  --text: 'tt-text', 'Kaiti SC', 'STKaiti', var(--sans);
+  --stamp: 'tt-date', ui-monospace, monospace;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -96,7 +106,7 @@ h1 { font-size: clamp(34px, 5vw, 52px); }
 .album-cover { display: block; aspect-ratio: 4 / 3; border-radius: 18px; overflow: hidden; background: var(--bg-2); }
 .album-cover img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.8s var(--ease); }
 .album:hover .album-cover img { transform: scale(1.03); }
-.album b { display: block; margin-top: 12px; font-weight: 600; }
+.album b { display: block; margin-top: 12px; font-family: var(--text); font-size: 19px; font-weight: 400; letter-spacing: 0.01em; }
 .album .muted { font-size: 14px; }
 .album-new { aspect-ratio: 4 / 3; border: 0; border-radius: 18px; background: var(--bg-2); color: var(--muted); font-size: 15px; }
 .album-new span { display: grid; justify-items: center; gap: 8px; }
@@ -107,6 +117,7 @@ h1 { font-size: clamp(34px, 5vw, 52px); }
 /* ───────── Album ───────── */
 .back { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; margin: -20px 0 16px -6px; padding: 0 6px; border: 0; background: none; color: var(--blue); font-size: 16px; }
 .album-head { text-align: center; margin-bottom: 32px; }
+.album-head h1 { font-family: var(--text); font-weight: 400; letter-spacing: 0.02em; line-height: 1.12; }
 .album-head .sub { margin-inline: auto; font-size: 17px; }
 
 .reader { margin: 0 -22px; padding: 0 0 8px; }
@@ -118,8 +129,10 @@ h1 { font-size: clamp(34px, 5vw, 52px); }
 .slide { flex: 0 0 min(880px, calc(100% - 44px), calc(72vh * var(--ar, 1.5))); margin: 0; scroll-snap-align: center; }
 .slide-photo { position: relative; border-radius: 16px; overflow: hidden; background: var(--bg-2); }
 .slide-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.slide figcaption { display: flex; justify-content: space-between; gap: 16px; padding: 14px 4px 0; font-size: 15px; }
-.slide figcaption .muted { white-space: nowrap; }
+.slide figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 14px 4px 0; font-size: 15px; }
+.slide .caption { font-family: var(--text); font-size: 17px; }
+.slide .side { display: flex; align-items: baseline; gap: 14px; white-space: nowrap; font-size: 14px; }
+.stamp { font-family: var(--stamp); font-size: 12px; letter-spacing: 0.12em; }
 .reader-nav { display: flex; align-items: center; justify-content: center; gap: 18px; margin-top: 18px; }
 .count { min-width: 5ch; text-align: center; font-size: 14px; font-variant-numeric: tabular-nums; }
 .round { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--fill); }
