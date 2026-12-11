@@ -1,115 +1,79 @@
-import { createInitialState, ME } from './data';
-import { Action, State, Table } from './types';
+import { Action, Album, State } from './types';
 
-const makeId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+export const makeId = (prefix: string) =>
+  `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-const clockTime = () =>
-  new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(new Date());
-
-export const isFull = (table: Table) => table.seatedIds.length >= table.seats;
-export const isSeated = (table: Table, personId = ME.id) => table.seatedIds.includes(personId);
-export const seatsLeft = (table: Table) => Math.max(0, table.seats - table.seatedIds.length);
-
-const updateTable = (state: State, tableId: string, update: (table: Table) => Table | null): State => ({
+const updateAlbum = (state: State, albumId: string, update: (album: Album) => Album): State => ({
   ...state,
-  tables: state.tables.flatMap((table) => {
-    if (table.id !== tableId) return [table];
-    const next = update(table);
-    return next ? [next] : [];
-  }),
+  albums: state.albums.map((album) => (album.id === albumId ? update(album) : album)),
 });
 
 export const reducer = (state: State, action: Action): State => {
   switch (action.type) {
-    case 'set_view':
-      return { ...state, view: action.view, openTableId: null };
-
-    case 'set_filter':
-      return { ...state, filter: action.filter };
-
-    case 'open_table':
-      return state.tables.some((table) => table.id === action.tableId)
-        ? { ...state, openTableId: action.tableId, hosting: false }
-        : state;
-
-    case 'close_table':
-      return { ...state, openTableId: null };
-
-    case 'open_host':
-      return { ...state, hosting: true, openTableId: null };
-
-    case 'close_host':
-      return { ...state, hosting: false };
-
-    case 'join':
-      return updateTable(state, action.tableId, (table) =>
-        table.past || isSeated(table) || isFull(table) ? table : { ...table, seatedIds: [...table.seatedIds, ME.id] },
-      );
-
-    case 'leave': {
-      const target = state.tables.find((table) => table.id === action.tableId);
-      if (target?.past) return state;
-      // A host leaving their own table cancels it.
-      if (target?.hostId === ME.id) {
-        return { ...updateTable(state, action.tableId, () => null), openTableId: null };
-      }
-      return updateTable(state, action.tableId, (table) => ({
-        ...table,
-        seatedIds: table.seatedIds.filter((id) => id !== ME.id),
-      }));
-    }
-
-    case 'host': {
-      const title = action.table.title.trim();
-      const place = action.table.place.trim();
-      if (!title || !place) return state;
-      const seats = Math.min(6, Math.max(3, Math.round(action.table.seats)));
-      const table: Table = {
-        ...action.table,
-        id: action.id ?? makeId('t'),
-        title,
-        place,
-        seats,
-        note: action.table.note.trim(),
-        hostId: ME.id,
-        seatedIds: [ME.id],
-        messages: [],
+    case 'create_album': {
+      const album: Album = {
+        id: action.id ?? makeId('a'),
+        title: action.title?.trim() || '未命名相册',
+        place: '',
+        date: '',
+        createdAt: action.now ?? Date.now(),
+        photos: [],
       };
-      return { ...state, tables: [...state.tables, table], hosting: false, openTableId: table.id };
+      return { albums: [album, ...state.albums], openAlbumId: album.id };
     }
 
-    case 'send': {
-      const text = action.text.trim();
-      if (!text) return state;
-      return updateTable(state, action.tableId, (table) =>
-        isSeated(table)
-          ? {
-              ...table,
-              messages: [
-                ...table.messages,
-                { id: makeId('m'), authorId: ME.id, text, time: action.time ?? clockTime() },
-              ],
-            }
-          : table,
-      );
-    }
+    case 'update_album':
+      return updateAlbum(state, action.albumId, (album) => ({
+        ...album,
+        ...(action.patch.title !== undefined ? { title: action.patch.title.slice(0, 80) } : {}),
+        ...(action.patch.place !== undefined ? { place: action.patch.place.slice(0, 80) } : {}),
+        ...(action.patch.date !== undefined && /^(\d{4}-\d{2}-\d{2})?$/.test(action.patch.date) ? { date: action.patch.date } : {}),
+      }));
+
+    case 'delete_album':
+      return {
+        albums: state.albums.filter((album) => album.id !== action.albumId),
+        openAlbumId: state.openAlbumId === action.albumId ? null : state.openAlbumId,
+      };
+
+    case 'open_album':
+      return state.albums.some((album) => album.id === action.albumId) ? { ...state, openAlbumId: action.albumId } : state;
+
+    case 'close_album':
+      return { ...state, openAlbumId: null };
 
     case 'add_photos':
       if (action.photos.length === 0) return state;
-      return updateTable(state, action.tableId, (table) =>
-        table.past && isSeated(table)
-          ? { ...table, book: [...(table.book ?? []), ...action.photos.map((photo) => ({ ...photo, byId: ME.id }))] }
-          : table,
-      );
+      return updateAlbum(state, action.albumId, (album) => {
+        const known = new Set(album.photos.map((photo) => photo.id));
+        return { ...album, photos: [...album.photos, ...action.photos.filter((photo) => !known.has(photo.id))] };
+      });
 
     case 'remove_photo':
-      return updateTable(state, action.tableId, (table) => ({
-        ...table,
-        book: (table.book ?? []).filter((photo) => !(photo.id === action.photoId && photo.byId === ME.id)),
+      return updateAlbum(state, action.albumId, (album) => ({
+        ...album,
+        photos: album.photos.filter((photo) => photo.id !== action.photoId),
       }));
 
-    case 'reset':
-      return createInitialState();
+    case 'move_photo':
+      return updateAlbum(state, action.albumId, (album) => {
+        const from = album.photos.findIndex((photo) => photo.id === action.photoId);
+        if (from < 0) return album;
+        const to = Math.max(0, Math.min(album.photos.length - 1, action.to));
+        if (to === from) return album;
+        const photos = [...album.photos];
+        const [moved] = photos.splice(from, 1);
+        photos.splice(to, 0, moved);
+        return { ...album, photos };
+      });
+
+    case 'set_caption':
+      return updateAlbum(state, action.albumId, (album) => ({
+        ...album,
+        photos: album.photos.map((photo) =>
+          photo.id === action.photoId ? { ...photo, caption: action.caption.slice(0, 120) } : photo,
+        ),
+      }));
 
     default:
       return state;

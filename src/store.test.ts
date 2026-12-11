@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialState } from './data';
+import { createInitialState } from './sample';
 import { parseStoredState } from './store';
 
 describe('parseStoredState', () => {
-  it('restores saved tables', () => {
-    const tables = createInitialState().tables.slice(0, 2);
-    expect(parseStoredState(JSON.stringify({ tables }))?.tables).toEqual(tables);
+  it('restores saved albums and always opens on the library', () => {
+    const { albums } = createInitialState();
+    expect(parseStoredState(JSON.stringify({ albums }))).toEqual({ albums, openAlbumId: null });
   });
 
-  it('rejects broken or foreign data', () => {
+  it('rejects broken or foreign data, including the old tiny table format', () => {
     expect(parseStoredState('not json')).toBeNull();
-    expect(parseStoredState(JSON.stringify({ tables: [{ id: 1 }] }))).toBeNull();
-    expect(parseStoredState(JSON.stringify({ posts: [] }))).toBeNull();
+    expect(parseStoredState(JSON.stringify({ albums: [{ id: 1 }] }))).toBeNull();
+    expect(parseStoredState(JSON.stringify({ tables: [] }))).toBeNull();
   });
 });

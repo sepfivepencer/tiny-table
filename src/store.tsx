@@ -1,34 +1,39 @@
 import React, { createContext, useContext, useEffect, useReducer } from 'react';
-import { createInitialState, DAYS, KINDS } from './data';
 import { reducer } from './reducer';
-import { Action, State } from './types';
+import { createInitialState } from './sample';
+import { Action, Album, Photo, State } from './types';
 
-export const STORAGE_KEY = 'tiny_table_v1';
+/** Album text only. The photos themselves live in IndexedDB (see db.ts). */
+export const STORAGE_KEY = 'album_v1';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const kindIds: string[] = KINDS.map((kind) => kind.id);
-const dayIds: string[] = DAYS;
+const isPhoto = (value: unknown): value is Photo =>
+  isRecord(value)
+  && typeof value.id === 'string'
+  && typeof value.caption === 'string'
+  && typeof value.type === 'string'
+  && typeof value.bytes === 'number'
+  && typeof value.width === 'number'
+  && typeof value.height === 'number'
+  && (value.src === undefined || typeof value.src === 'string');
+
+const isAlbum = (value: unknown): value is Album =>
+  isRecord(value)
+  && typeof value.id === 'string'
+  && typeof value.title === 'string'
+  && typeof value.place === 'string'
+  && typeof value.date === 'string'
+  && typeof value.createdAt === 'number'
+  && Array.isArray(value.photos)
+  && value.photos.every(isPhoto);
 
 export const parseStoredState = (raw: string): State | null => {
   try {
     const value: unknown = JSON.parse(raw);
-    if (!isRecord(value) || !Array.isArray(value.tables)) return null;
-    const tablesOk = value.tables.every(
-      (table) =>
-        isRecord(table)
-        && typeof table.id === 'string'
-        && typeof table.title === 'string'
-        && kindIds.includes(table.kind as string)
-        && dayIds.includes(table.day as string)
-        && typeof table.seats === 'number'
-        && Array.isArray(table.seatedIds)
-        && Array.isArray(table.messages),
-    );
-    if (!tablesOk) return null;
-    // Only the tables persist; the UI always opens on a calm, closed state.
-    return { ...createInitialState(), tables: value.tables as State['tables'] };
+    if (!isRecord(value) || !Array.isArray(value.albums) || !value.albums.every(isAlbum)) return null;
+    return { albums: value.albums, openAlbumId: null };
   } catch {
     return null;
   }
@@ -40,7 +45,6 @@ const load = (): State => {
     if (raw) {
       const parsed = parseStoredState(raw);
       if (parsed) return parsed;
-      window.localStorage.removeItem(STORAGE_KEY);
     }
   } catch {
     // Storage can be blocked; the app still works in memory.
@@ -55,20 +59,11 @@ export const StoreProvider: React.FC<React.PropsWithChildren> = ({ children }) =
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ tables: state.tables }));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ albums: state.albums }));
     } catch {
-      // Added photos can outgrow localStorage. Keep everything else; the photos stay until refresh.
-      try {
-        const light = state.tables.map((table) => ({
-          ...table,
-          book: table.book?.filter((photo) => !photo.src.startsWith('data:')),
-        }));
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ tables: light }));
-      } catch {
-        // Persistence is a convenience.
-      }
+      // Text is tiny, so this only fails when storage is blocked.
     }
-  }, [state.tables]);
+  }, [state.albums]);
 
   return <StoreContext.Provider value={{ state, dispatch }}>{children}</StoreContext.Provider>;
 };

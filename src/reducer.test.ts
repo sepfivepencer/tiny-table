@@ -1,111 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialState, ME } from './data';
-import { isFull, isSeated, reducer, seatsLeft } from './reducer';
-import { State } from './types';
+import { reducer } from './reducer';
+import { createInitialState } from './sample';
+import { Photo } from './types';
 
-const table = (state: State, id: string) => {
-  const found = state.tables.find((item) => item.id === id);
-  if (!found) throw new Error(`missing table ${id}`);
-  return found;
-};
+const photo = (id: string): Photo => ({ id, caption: id, type: 'image/jpeg', bytes: 100, width: 4, height: 3 });
 
 describe('reducer', () => {
-  it('takes a seat at an open table and frees it again', () => {
-    const start = createInitialState();
-    const joined = reducer(start, { type: 'join', tableId: 't-lake' });
-    expect(isSeated(table(joined, 't-lake'))).toBe(true);
-    expect(seatsLeft(table(joined, 't-lake'))).toBe(seatsLeft(table(start, 't-lake')) - 1);
-
-    const left = reducer(joined, { type: 'leave', tableId: 't-lake' });
-    expect(isSeated(table(left, 't-lake'))).toBe(false);
+  it('creates an album and opens it', () => {
+    const state = reducer(createInitialState(), { type: 'create_album', id: 'a1', now: 5 });
+    expect(state.openAlbumId).toBe('a1');
+    expect(state.albums[0]).toMatchObject({ id: 'a1', title: '未命名相册', photos: [], createdAt: 5 });
   });
 
-  it('never seats anyone at a full table, or twice at the same one', () => {
-    const start = createInitialState();
-    expect(isFull(table(start, 't-zines'))).toBe(true);
-    expect(reducer(start, { type: 'join', tableId: 't-zines' })).toEqual(start);
-
-    const once = reducer(start, { type: 'join', tableId: 't-lake' });
-    const twice = reducer(once, { type: 'join', tableId: 't-lake' });
-    expect(table(twice, 't-lake').seatedIds.filter((id) => id === ME.id)).toHaveLength(1);
+  it('adds, reorders, captions and removes photos', () => {
+    let state = reducer(createInitialState(), { type: 'create_album', id: 'a1' });
+    state = reducer(state, { type: 'add_photos', albumId: 'a1', photos: [photo('p1'), photo('p2'), photo('p3')] });
+    state = reducer(state, { type: 'add_photos', albumId: 'a1', photos: [photo('p1')] });
+    state = reducer(state, { type: 'move_photo', albumId: 'a1', photoId: 'p3', to: 0 });
+    state = reducer(state, { type: 'set_caption', albumId: 'a1', photoId: 'p2', caption: '海边' });
+    state = reducer(state, { type: 'remove_photo', albumId: 'a1', photoId: 'p1' });
+    const album = state.albums.find((item) => item.id === 'a1');
+    expect(album?.photos.map((item) => item.id)).toEqual(['p3', 'p2']);
+    expect(album?.photos[1].caption).toBe('海边');
   });
 
-  it('hosts a new table with you in the first chair and clamps chairs to 3–6', () => {
-    const next = reducer(createInitialState(), {
-      type: 'host',
-      id: 't-new',
-      table: { title: '  Noodles  ', kind: 'dinner', day: 'Fri', time: '19:00', place: 'Union', seats: 12, note: '' },
-    });
-    const created = table(next, 't-new');
-    expect(created.title).toBe('Noodles');
-    expect(created.seats).toBe(6);
-    expect(created.seatedIds).toEqual([ME.id]);
-    expect(next.openTableId).toBe('t-new');
-  });
-
-  it('ignores a table without a title or place', () => {
-    const start = createInitialState();
-    const next = reducer(start, {
-      type: 'host',
-      table: { title: ' ', kind: 'walk', day: 'Mon', time: '10:00', place: 'Lake', seats: 4, note: '' },
-    });
-    expect(next).toBe(start);
-  });
-
-  it('cancels a table when its host leaves', () => {
-    const hosted = reducer(createInitialState(), {
-      type: 'host',
-      id: 't-mine',
-      table: { title: 'Chess', kind: 'make', day: 'Sun', time: '15:00', place: 'Cafe', seats: 3, note: '' },
-    });
-    const cancelled = reducer(hosted, { type: 'leave', tableId: 't-mine' });
-    expect(cancelled.tables.some((item) => item.id === 't-mine')).toBe(false);
-    expect(cancelled.openTableId).toBeNull();
-  });
-
-  it('only lets seated people talk in the table chat', () => {
-    const start = createInitialState();
-    const outsider = reducer(start, { type: 'send', tableId: 't-lake', text: 'hello' });
-    expect(table(outsider, 't-lake').messages).toHaveLength(0);
-
-    const seated = reducer(reducer(start, { type: 'join', tableId: 't-lake' }), {
-      type: 'send',
-      tableId: 't-lake',
-      text: ' hello ',
-      time: '12:00',
-    });
-    expect(table(seated, 't-lake').messages).toEqual([
-      expect.objectContaining({ authorId: ME.id, text: 'hello', time: '12:00' }),
-    ]);
-  });
-});
-
-describe('tiny books', () => {
-  const photo = { id: 'p-new', src: 'data:image/jpeg;base64,AAAA', caption: 'Bread' };
-
-  it('lets people who sat at a past table add and remove their own photos', () => {
-    const start = createInitialState();
-    const before = table(start, 't-coast').book?.length ?? 0;
-    const added = reducer(start, { type: 'add_photos', tableId: 't-coast', photos: [photo] });
-    expect(table(added, 't-coast').book).toHaveLength(before + 1);
-    expect(table(added, 't-coast').book?.at(-1)?.byId).toBe(ME.id);
-
-    const removed = reducer(added, { type: 'remove_photo', tableId: 't-coast', photoId: 'p-new' });
-    expect(table(removed, 't-coast').book).toHaveLength(before);
-  });
-
-  it('keeps books closed to upcoming tables and to people who weren’t there', () => {
-    const start = createInitialState();
-    const upcoming = reducer(start, { type: 'add_photos', tableId: 't-lake', photos: [photo] });
-    expect(table(upcoming, 't-lake').book).toBeUndefined();
-
-    const notMine = reducer(start, { type: 'remove_photo', tableId: 't-coast', photoId: 'p1' });
-    expect(table(notMine, 't-coast').book).toHaveLength(table(start, 't-coast').book?.length ?? 0);
-  });
-
-  it('does not let anyone join or leave a table that already met', () => {
-    const start = createInitialState();
-    expect(reducer(start, { type: 'leave', tableId: 't-coast' })).toBe(start);
-    expect(table(reducer(start, { type: 'join', tableId: 't-coast' }), 't-coast')).toEqual(table(start, 't-coast'));
+  it('only accepts real dates and deletes albums', () => {
+    let state = reducer(createInitialState(), { type: 'create_album', id: 'a1' });
+    state = reducer(state, { type: 'update_album', albumId: 'a1', patch: { date: 'tomorrow', title: '毕业旅行' } });
+    expect(state.albums[0]).toMatchObject({ date: '', title: '毕业旅行' });
+    state = reducer(state, { type: 'update_album', albumId: 'a1', patch: { date: '2026-06-30' } });
+    expect(state.albums[0].date).toBe('2026-06-30');
+    state = reducer(state, { type: 'delete_album', albumId: 'a1' });
+    expect(state.openAlbumId).toBeNull();
+    expect(state.albums.some((item) => item.id === 'a1')).toBe(false);
   });
 });
