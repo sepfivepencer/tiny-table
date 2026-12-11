@@ -30,12 +30,31 @@ describe('exportAlbum', () => {
     });
     const html = await file.text();
     expect(html).toContain('<title>Fish &amp; &lt;chips&gt;</title>');
-    expect(html.match(/<script type="text\/plain" id="p\d+"/g)).toHaveLength(album.photos.length);
     expect(html.match(/<figure class="slide"/g)).toHaveLength(album.photos.length);
     expect(html).toContain('/9j/2Q=='); // the photo bytes, base64
     expect(html).not.toMatch(/(src|href)="(https?:)?\/\//);
-    // The visible page comes before the heavy photo data.
-    expect(html.indexOf('<main')).toBeLessThan(html.indexOf('id="p0"'));
+    // The title comes before the heavy photo data.
+    expect(html.indexOf('<h1>')).toBeLessThan(html.indexOf('id="p0"'));
+  });
+
+  it('shows every photo without JavaScript, as phone previews (Files, WeChat, Mail) open it', async () => {
+    const album = sampleAlbum();
+    const file = await exportAlbum(album, {
+      quality: 'original',
+      load: async () => new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' }),
+    });
+    const doc = new DOMParser().parseFromString(await file.text(), 'text/html');
+    const images = [...doc.querySelectorAll('.slide img')];
+    expect(images).toHaveLength(album.photos.length);
+    for (const [i, img] of images.entries()) {
+      expect(img.getAttribute('src')).toBe('data:image/jpeg;base64,/9j/2Q==');
+      expect(img.getAttribute('loading')).toBe(i === 0 ? null : 'lazy');
+    }
+    // Nothing hides the photos until a script runs.
+    const css = doc.querySelector('style')!.textContent!;
+    expect(css).not.toMatch(/\.ph img\{[^}]*opacity:0/);
+    // Buttons that need a script only appear once it runs.
+    expect(css).toContain('nav{display:none');
   });
 
   it('escapes all HTML special characters', () => {
@@ -77,8 +96,15 @@ describe('album manifest', () => {
   it('refuses files it did not make, newer formats and damaged photos', async () => {
     expect(await readAlbumFile('<html><body>hello</body></html>')).toBeNull();
     const { html } = await exported();
-    expect(await readAlbumFile(html.replace('"version":1', '"version":99'))).toBeNull();
-    const damaged = html.replace(/(id="p0"[^>]*>)([A-Za-z0-9+/]{4})/, (_, open: string) => `${open}AAAA`);
+    expect(await readAlbumFile(html.replace(`"version":${ALBUM_FORMAT_VERSION}`, '"version":99'))).toBeNull();
+    const damaged = html.replace(/(id="p0"[^>]*base64,)([A-Za-z0-9+/]{4})/, (_, open: string) => `${open}AAAA`);
     await expect(readAlbumFile(damaged)).rejects.toThrow(/damaged/);
+  });
+
+  it('still reads albums exported before photos moved into <img> (version 1)', async () => {
+    const manifest = { format: 'tiny-table-album', version: 1, generator: 'tiny table', exportedAt: '', quality: 'original', title: 't', place: '', date: '', photos: [{ caption: '', type: 'image/jpeg', width: 1, height: 1, bytes: 5, sha256: await sha256(bytes(7)) }] };
+    const html = `<html><body><script type="text/plain" id="p0" data-type="image/jpeg">\n/9gH/9k=\n</script><script type="application/json" id="tt-album">${JSON.stringify(manifest)}</script></body></html>`;
+    const result = await readAlbumFile(html);
+    expect(new Uint8Array(await result!.photos[0].arrayBuffer())).toEqual(new Uint8Array([255, 216, 7, 255, 217]));
   });
 });
