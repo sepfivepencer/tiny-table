@@ -1,12 +1,13 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Photo } from '../types';
+import { Rating } from './Rating';
 import { usePhotoUrl } from './usePhotoUrl';
 
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
 /** Only the current page and its neighbours load their full-size original. */
-function Slide({ photo, index, total, near }: { photo: Photo; index: number; total: number; near: boolean }) {
+function Slide({ albumId, photo, index, total, near }: { albumId: string; photo: Photo; index: number; total: number; near: boolean }) {
   const original = usePhotoUrl(photo, 'original', near);
   const thumb = usePhotoUrl(photo, 'thumb');
   const src = original ?? thumb;
@@ -16,14 +17,15 @@ function Slide({ photo, index, total, near }: { photo: Photo; index: number; tot
         {src && <img src={src} alt={photo.caption || `第 ${index + 1} 张`} draggable={false} />}
       </div>
       <figcaption>
-        <span>{photo.caption}</span>
+        <span className="slide-caption">{photo.caption}</span>
+        <Rating albumId={albumId} photo={photo} label={`第 ${index + 1} 张大图`} />
         <span className="muted">{index + 1} / {total}</span>
       </figcaption>
     </figure>
   );
 }
 
-export function Reader({ photos, label }: { photos: Photo[]; label: string }) {
+export function Reader({ albumId, photos, label }: { albumId: string; photos: Photo[]; label: string }) {
   const track = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState(0);
 
@@ -63,7 +65,7 @@ export function Reader({ photos, label }: { photos: Photo[]; label: string }) {
     <div className="reader">
       <div ref={track} className="track" tabIndex={0} role="group" aria-roledescription="相册" aria-label={label} onKeyDown={onKey} onScroll={measure}>
         {photos.map((photo, index) => (
-          <Slide key={photo.id} photo={photo} index={index} total={photos.length} near={Math.abs(index - current) <= 1} />
+          <Slide key={photo.id} albumId={albumId} photo={photo} index={index} total={photos.length} near={Math.abs(index - current) <= 1} />
         ))}
       </div>
       <div className="reader-nav">

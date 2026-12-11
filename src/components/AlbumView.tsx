@@ -7,6 +7,7 @@ import { importPhotos, isPhotoFile } from '../photos/import';
 import { useStore } from '../store';
 import { Album, Photo } from '../types';
 import { dateLabel } from './format';
+import { Rating } from './Rating';
 import { Reader } from './Reader';
 import { usePhotoUrl } from './usePhotoUrl';
 
@@ -37,6 +38,7 @@ function Thumb({ album, photo, index }: { album: Album; photo: Photo; index: num
         aria-label={`第 ${index + 1} 张的说明`}
         onChange={(event) => dispatch({ type: 'set_caption', albumId: album.id, photoId: photo.id, caption: event.target.value })}
       />
+      <Rating albumId={album.id} photo={photo} label={`第 ${index + 1} 张的`} size={15} />
       <div className="thumb-move">
         <button type="button" disabled={index === 0} onClick={() => dispatch({ type: 'move_photo', albumId: album.id, photoId: photo.id, to: index - 1 })} aria-label={`第 ${index + 1} 张前移`}><ArrowLeft size={14} /></button>
         <button type="button" disabled={index === last} onClick={() => dispatch({ type: 'move_photo', albumId: album.id, photoId: photo.id, to: index + 1 })} aria-label={`第 ${index + 1} 张后移`}><ArrowRight size={14} /></button>
@@ -113,7 +115,7 @@ export function AlbumView({ album }: { album: Album }) {
         <p className="sub">{meta}</p>
       </header>
 
-      <Reader photos={album.photos} label={album.title} />
+      <Reader albumId={album.id} photos={album.photos} label={album.title} />
 
       <div className="edit">
         <section aria-labelledby="photos-label">

@@ -38,4 +38,20 @@ describe('App', () => {
     expect(screen.getByRole('heading', { level: 1, name: /每一次相聚/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /毕业旅行/ })).not.toBeInTheDocument();
   });
+
+  it('rates a photo and marks it as a favourite after import', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /海岬徒步/ }));
+    const stars = within(screen.getByRole('group', { name: '第 1 张的评分' }));
+    await user.click(stars.getByRole('button', { name: '4 星' }));
+    expect(stars.getByRole('button', { name: '4 星' })).toHaveAttribute('aria-pressed', 'true');
+    // The big photo shows the same rating.
+    expect(within(screen.getByRole('group', { name: '第 1 张大图评分' })).getByRole('button', { name: '4 星' })).toHaveAttribute('aria-pressed', 'true');
+    // Tapping the same star again clears it.
+    await user.click(stars.getByRole('button', { name: '4 星' }));
+    expect(stars.getByRole('button', { name: '4 星' })).toHaveAttribute('aria-pressed', 'false');
+    await user.click(screen.getByRole('button', { name: '第 1 张的收藏' }));
+    expect(screen.getByRole('button', { name: '第 1 张的收藏' })).toHaveAttribute('aria-pressed', 'true');
+  });
 });

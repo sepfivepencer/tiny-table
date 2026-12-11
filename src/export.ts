@@ -12,7 +12,7 @@
  */
 import { dateLabel } from './components/format';
 import { blobKey, getBlob } from './db';
-import { Album, Photo } from './types';
+import { Album, isRating, Photo } from './types';
 
 export type ExportQuality = 'original' | 'share';
 
@@ -93,7 +93,18 @@ export interface AlbumManifest {
   title: string;
   place: string;
   date: string;
-  photos: { caption: string; type: string; width: number; height: number; bytes: number; takenAt?: string; sha256: string }[];
+  photos: {
+    caption: string;
+    type: string;
+    width: number;
+    height: number;
+    bytes: number;
+    takenAt?: string;
+    /** 1–5 stars; added after version 2 shipped, so older files simply leave it out. */
+    rating?: number;
+    favorite?: boolean;
+    sha256: string;
+  }[];
 }
 
 export async function sha256(blob: Blob): Promise<string> {
@@ -103,6 +114,16 @@ export async function sha256(blob: Blob): Promise<string> {
 
 /** JSON that is safe inside a <script> element: no "</script>" or "<!--" can appear. */
 const scriptJson = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
+
+/** Stars and heart as plain text, so they show in phone previews that never run scripts. */
+export function ratingHtml(photo: Pick<Photo, 'rating' | 'favorite'>): string {
+  const rating = isRating(photo.rating) ? photo.rating : 0;
+  if (!rating && !photo.favorite) return '';
+  const label = [rating ? `${rating} 星` : '', photo.favorite ? '收藏' : ''].filter(Boolean).join('，');
+  const stars = rating ? `<b>${'★'.repeat(rating)}</b>${'☆'.repeat(5 - rating)}` : '';
+  const heart = photo.favorite ? '<i>♥</i>' : '';
+  return `<span class="rt" role="img" aria-label="${label}">${stars}${heart}</span>`;
+}
 
 export interface ExportOptions {
   quality: ExportQuality;
@@ -128,6 +149,11 @@ export async function readAlbumFile(html: string): Promise<{ manifest: AlbumMani
   }
   if (manifest?.format !== ALBUM_FORMAT || typeof manifest.version !== 'number' || manifest.version > ALBUM_FORMAT_VERSION) return null;
   if (!Array.isArray(manifest.photos)) return null;
+  // Ratings are optional: files from before ratings have none, and anything malformed is dropped, not fatal.
+  manifest.photos = manifest.photos.map((entry) => {
+    const { rating, favorite, ...rest } = entry;
+    return { ...rest, ...(isRating(rating) ? { rating } : {}), ...(favorite === true ? { favorite: true } : {}) };
+  });
   const photos: Blob[] = [];
   for (const [index, entry] of manifest.photos.entries()) {
     const el = doc.getElementById(`p${index}`);
@@ -180,6 +206,8 @@ export async function exportAlbum(album: Album, options: ExportOptions): Promise
       height,
       bytes: blob.size,
       ...(photo.takenAt ? { takenAt: photo.takenAt } : {}),
+      ...(isRating(photo.rating) ? { rating: photo.rating } : {}),
+      ...(photo.favorite ? { favorite: true } : {}),
       sha256: await sha256(blob),
     });
     const caption = escapeHtml(photo.caption);
@@ -190,7 +218,7 @@ export async function exportAlbum(album: Album, options: ExportOptions): Promise
       `<figure class="slide" style="--ar:${(width / height).toFixed(4)}"><div class="ph" style="aspect-ratio:${width}/${height}">`,
       `<img id="p${index}" alt="${caption}" width="${width}" height="${height}" decoding="async"${lazy} src="data:${escapeHtml(type)};base64,`,
       await toBase64(blob),
-      `"></div><figcaption><span>${caption}</span><span>${index + 1} / ${total}</span></figcaption></figure>\n`,
+      `"></div><figcaption><span>${caption}</span>${ratingHtml(photo)}<span>${index + 1} / ${total}</span></figcaption></figure>\n`,
     ]));
     options.onProgress?.(index + 1, total);
   }
@@ -218,7 +246,12 @@ header p{margin:8px 0 0;color:var(--muted)}
 .ph{position:relative;border-radius:16px;overflow:hidden;background:var(--bg2)}
 .ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 figcaption{display:flex;justify-content:space-between;gap:16px;padding:14px 4px 0;font-size:15px}
+figcaption{align-items:center}
+figcaption span:first-child{flex:1}
 figcaption span:last-child{color:var(--muted);white-space:nowrap}
+.rt{color:var(--muted);letter-spacing:.08em;white-space:nowrap}
+.rt b{color:#ff9f0a;font-weight:400}
+.rt i{color:#e30000;font-style:normal;margin-left:6px}
 nav{display:none;justify-content:center;gap:16px;padding:24px 0 48px}
 .js nav{display:flex}
 button{width:44px;height:44px;border:0;border-radius:50%;background:var(--fill);color:var(--ink);font-size:20px;cursor:pointer}
