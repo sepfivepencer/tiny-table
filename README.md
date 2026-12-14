@@ -51,6 +51,14 @@ To run the app locally you need [Rust](https://rustup.rs) and then `npm run app:
 
 Quiet and premium: white and `#f5f5f7` by day, black and `#1d1d1f` by night, system type, big photos with soft corners and one blue for actions. All tokens live at the top of [`index.css`](./index.css). A standalone design preview is in [`design/preview/`](./design/preview/index.html).
 
+## Website
+
+The promo page lives in [`site/`](./site/) (plain HTML, CSS and a little JS, system fonts, same tokens as the app). `scripts/build-site.sh` builds the GitHub Pages site into `_site/`: the promo page at the root and the web app under `app/`. Paths are relative, so it works both on `sepfivepencer.github.io/tiny-table/` and on a custom domain.
+
+```bash
+scripts/build-site.sh && npx serve _site   # or any static server
+```
+
 ## Develop
 
 ```bash
