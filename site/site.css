@@ -219,7 +219,7 @@ p { margin: 0; }
 
 /* ───────── Download ───────── */
 .download { text-align: center; padding: clamp(110px, 14vw, 160px) 22px; max-width: 760px; margin: 0 auto; }
-.app-icon { margin: 0 auto 22px; border-radius: 22px; box-shadow: 0 12px 30px -12px rgba(0, 0, 0, 0.35); }
+.app-icon { margin: 0 auto 14px; }
 .download h2 { font-size: clamp(40px, 6vw, 64px); }
 .download > p:not(.note) { margin-top: 12px; color: var(--muted); font-size: clamp(17px, 2vw, 21px); }
 .note { margin-top: 40px; font-size: 13px; color: var(--muted); }

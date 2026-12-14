@@ -5,5 +5,5 @@ set -euo pipefail
 BASE="${BASE:-./}"
 cd "$(dirname "$0")/.."
 npm run build -- --base="${BASE}" --outDir=_site/app --emptyOutDir
-cp site/index.html site/site.css site/site.js public/favicon.svg _site/
+cp site/index.html site/site.css site/site.js public/favicon.svg public/icon.svg public/apple-touch-icon.png _site/
 echo "Built _site (promo at the root, app under app/)"
