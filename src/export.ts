@@ -10,8 +10,9 @@
  * album text and a SHA-256 fingerprint of every photo, so tiny table can open a received album later, keep
  * editing it, and merge albums without duplicating photos.
  */
-import { dateLabel } from './components/format';
+import { dateLabel, photoStamp } from './components/format';
 import { blobKey, getBlob } from './db';
+import { exportFontCss } from './fonts';
 import { Album, isRating, Photo } from './types';
 
 export type ExportQuality = 'original' | 'share';
@@ -22,7 +23,8 @@ const SHARE_QUALITY = 0.9;
 /** Above this, suggest the share setting: big files open slowly and many apps refuse to send them. */
 export const LARGE_EXPORT_BYTES = 300 * 1024 * 1024;
 const BASE64_RATIO = 4 / 3;
-const PAGE_OVERHEAD = 12 * 1024;
+/** The page, its script and the album's typefaces (cut down to the characters it uses). */
+const PAGE_OVERHEAD = 64 * 1024;
 
 export const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] ?? c);
@@ -130,6 +132,8 @@ export interface ExportOptions {
   onProgress?: (done: number, total: number) => void;
   /** Swappable for tests. */
   load?: (photo: Photo) => Promise<Blob>;
+  /** @font-face rules for the given text. Swappable for tests. */
+  fonts?: (text: string) => Promise<string>;
   now?: Date;
 }
 
@@ -175,7 +179,9 @@ export async function exportAlbum(album: Album, options: ExportOptions): Promise
   const total = album.photos.length;
   const meta = [escapeHtml(album.place), dateLabel(album.date), `${total} 张照片`].filter(Boolean).join(' · ');
   // The title comes first, so it shows while the browser is still reading the photos.
-  const parts: BlobPart[] = [head(album.title, meta), '<main class="track" id="track" tabindex="0" aria-label="照片">\n'];
+  const fontText = [album.title, ...album.photos.map((photo) => photo.caption)].join('');
+  const fontCss = await (options.fonts ?? exportFontCss)(fontText).catch(() => '');
+  const parts: BlobPart[] = [head(album.title, meta, fontCss), '<main class="track" id="track" tabindex="0" aria-label="照片">\n'];
   const manifest: AlbumManifest = {
     format: ALBUM_FORMAT,
     version: ALBUM_FORMAT_VERSION,
@@ -214,11 +220,12 @@ export async function exportAlbum(album: Album, options: ExportOptions): Promise
     // The first photo loads right away; the rest wait until they come near the screen.
     const lazy = index === 0 ? '' : ' loading="lazy"';
     // Each photo becomes its own Blob right away, so its text can be freed (and spilled to disk by the browser).
+    const stamp = photoStamp(photo.takenAt, album.date);
     parts.push(new Blob([
       `<figure class="slide" style="--ar:${(width / height).toFixed(4)}"><div class="ph" style="aspect-ratio:${width}/${height}">`,
       `<img id="p${index}" alt="${caption}" width="${width}" height="${height}" decoding="async"${lazy} src="data:${escapeHtml(type)};base64,`,
       await toBase64(blob),
-      `"></div><figcaption><span>${caption}</span>${ratingHtml(photo)}<span>${index + 1} / ${total}</span></figcaption></figure>\n`,
+      `"></div><figcaption><span class="cap">${caption}</span><span class="side">${stamp ? `<time class="stamp" datetime="${stamp.replace(/\//g, '-')}">${stamp}</time>` : ''}${ratingHtml(photo)}<span>${index + 1} / ${total}</span></span></figcaption></figure>\n`,
     ]));
     options.onProgress?.(index + 1, total);
   }
@@ -226,29 +233,32 @@ export async function exportAlbum(album: Album, options: ExportOptions): Promise
   return new Blob(parts, { type: 'text/html;charset=utf-8' });
 }
 
-const head = (title: string, meta: string) => `<!doctype html>
+const head = (title: string, meta: string, fontCss: string) => `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
 <style>
+${fontCss}
 :root{color-scheme:light dark;--bg:#fff;--bg2:#f5f5f7;--ink:#1d1d1f;--muted:#6e6e73;--fill:rgba(0,0,0,.05)}
 @media (prefers-color-scheme:dark){:root{--bg:#000;--bg2:#1d1d1f;--ink:#f5f5f7;--muted:#a1a1a6;--fill:rgba(255,255,255,.1)}}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.47 -apple-system,BlinkMacSystemFont,'PingFang SC','Helvetica Neue','Microsoft YaHei',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 header{text-align:center;padding:56px 22px 28px}
-h1{margin:0;font-size:clamp(32px,5vw,48px);font-weight:700;letter-spacing:-.025em;line-height:1.08}
+h1{margin:0;font-family:'tt-text','Kaiti SC','STKaiti',-apple-system,'PingFang SC',sans-serif;font-size:clamp(34px,5vw,52px);font-weight:400;letter-spacing:.02em;line-height:1.12}
 header p{margin:8px 0 0;color:var(--muted)}
 .track{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding:0 max(22px,calc(50% - 480px));scrollbar-width:none}
 .track::-webkit-scrollbar{display:none}
 .slide{flex:0 0 min(960px,calc(100% - 44px),calc(78vh * var(--ar,1.5)));scroll-snap-align:center;margin:0}
 .ph{position:relative;border-radius:16px;overflow:hidden;background:var(--bg2)}
 .ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
-figcaption{display:flex;justify-content:space-between;gap:16px;padding:14px 4px 0;font-size:15px}
-figcaption{align-items:center}
-figcaption span:first-child{flex:1}
-figcaption span:last-child{color:var(--muted);white-space:nowrap}
+figcaption{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 4px 0;font-size:15px}
+.cap{font-family:'tt-text','Kaiti SC','STKaiti',-apple-system,'PingFang SC',sans-serif;font-size:17px}
+.side{display:flex;align-items:baseline;gap:14px;color:var(--muted);white-space:nowrap;font-size:14px}
+.stamp{font-family:'tt-date',ui-monospace,monospace;font-size:12px;letter-spacing:.12em}
+.cap{flex:1}
+.side>span:last-child{color:var(--muted);white-space:nowrap}
 .rt{color:var(--muted);letter-spacing:.08em;white-space:nowrap}
 .rt b{color:#ff9f0a;font-weight:400}
 .rt i{color:#e30000;font-style:normal;margin-left:6px}
