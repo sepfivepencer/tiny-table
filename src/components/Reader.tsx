@@ -2,12 +2,13 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Photo } from '../types';
 import { photoStamp } from './format';
+import { Rating } from './Rating';
 import { usePhotoUrl } from './usePhotoUrl';
 
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
 /** Only the current page and its neighbours load their full-size original. */
-function Slide({ photo, index, total, near, albumDate }: { photo: Photo; index: number; total: number; near: boolean; albumDate: string }) {
+function Slide({ albumId, photo, index, total, near, albumDate }: { albumId: string; photo: Photo; index: number; total: number; near: boolean; albumDate: string }) {
   const original = usePhotoUrl(photo, 'original', near);
   const thumb = usePhotoUrl(photo, 'thumb');
   const src = original ?? thumb;
@@ -19,6 +20,7 @@ function Slide({ photo, index, total, near, albumDate }: { photo: Photo; index: 
       </div>
       <figcaption>
         <span className="caption">{photo.caption}</span>
+        <Rating albumId={albumId} photo={photo} label={`第 ${index + 1} 张大图`} />
         <span className="muted side">
           {stamp && <time className="stamp" dateTime={stamp.replace(/\//g, '-')}>{stamp}</time>}
           <span>{index + 1} / {total}</span>
@@ -28,7 +30,7 @@ function Slide({ photo, index, total, near, albumDate }: { photo: Photo; index: 
   );
 }
 
-export function Reader({ photos, label, albumDate = '' }: { photos: Photo[]; label: string; albumDate?: string }) {
+export function Reader({ albumId, photos, label, albumDate = '' }: { albumId: string; photos: Photo[]; label: string; albumDate?: string }) {
   const track = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState(0);
 
@@ -68,7 +70,7 @@ export function Reader({ photos, label, albumDate = '' }: { photos: Photo[]; lab
     <div className="reader">
       <div ref={track} className="track" tabIndex={0} role="group" aria-roledescription="相册" aria-label={label} onKeyDown={onKey} onScroll={measure}>
         {photos.map((photo, index) => (
-          <Slide key={photo.id} photo={photo} index={index} total={photos.length} near={Math.abs(index - current) <= 1} albumDate={albumDate} />
+          <Slide key={photo.id} albumId={albumId} photo={photo} index={index} total={photos.length} near={Math.abs(index - current) <= 1} albumDate={albumDate} />
         ))}
       </div>
       <div className="reader-nav">

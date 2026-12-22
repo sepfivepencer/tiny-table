@@ -1,9 +1,10 @@
 /**
  * Exporting an album as one offline HTML file.
  *
- * Photos are embedded as base64 text, one hidden <script type="text/plain"> per photo. The reader only turns
- * the current page and its neighbours into images, and drops images that scroll far away, so a big album
- * never holds hundreds of decoded photos in memory at once.
+ * Every photo is a plain <img src="data:..."> with loading="lazy", so the album shows with JavaScript turned
+ * off. That matters on phones: the iPhone Files app, WeChat, Mail and AirDrop open an HTML file in a Quick Look
+ * preview that never runs scripts. The browser only decodes the photos near the screen, and the small script at
+ * the end adds the arrow buttons and keys where scripts do run.
  *
  * The file also carries a small versioned manifest (<script type="application/json" id="tt-album">) with the
  * album text and a SHA-256 fingerprint of every photo, so tiny table can open a received album later, keep
@@ -12,7 +13,7 @@
 import { dateLabel, photoStamp } from './components/format';
 import { blobKey, getBlob } from './db';
 import { exportFontCss } from './fonts';
-import { Album, Photo } from './types';
+import { Album, isRating, Photo } from './types';
 
 export type ExportQuality = 'original' | 'share';
 
@@ -82,7 +83,8 @@ async function toBase64(blob: Blob): Promise<string> {
 }
 
 export const ALBUM_FORMAT = 'tiny-table-album';
-export const ALBUM_FORMAT_VERSION = 1;
+/** 2: photos live in <img src="data:...">. 1 kept them in <script type="text/plain"> and is still read. */
+export const ALBUM_FORMAT_VERSION = 2;
 
 export interface AlbumManifest {
   format: typeof ALBUM_FORMAT;
@@ -93,7 +95,18 @@ export interface AlbumManifest {
   title: string;
   place: string;
   date: string;
-  photos: { caption: string; type: string; width: number; height: number; bytes: number; takenAt?: string; sha256: string }[];
+  photos: {
+    caption: string;
+    type: string;
+    width: number;
+    height: number;
+    bytes: number;
+    takenAt?: string;
+    /** 1–5 stars; added after version 2 shipped, so older files simply leave it out. */
+    rating?: number;
+    favorite?: boolean;
+    sha256: string;
+  }[];
 }
 
 export async function sha256(blob: Blob): Promise<string> {
@@ -103,6 +116,16 @@ export async function sha256(blob: Blob): Promise<string> {
 
 /** JSON that is safe inside a <script> element: no "</script>" or "<!--" can appear. */
 const scriptJson = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
+
+/** Stars and heart as plain text, so they show in phone previews that never run scripts. */
+export function ratingHtml(photo: Pick<Photo, 'rating' | 'favorite'>): string {
+  const rating = isRating(photo.rating) ? photo.rating : 0;
+  if (!rating && !photo.favorite) return '';
+  const label = [rating ? `${rating} 星` : '', photo.favorite ? '收藏' : ''].filter(Boolean).join('，');
+  const stars = rating ? `<b>${'★'.repeat(rating)}</b>${'☆'.repeat(5 - rating)}` : '';
+  const heart = photo.favorite ? '<i>♥</i>' : '';
+  return `<span class="rt" role="img" aria-label="${label}">${stars}${heart}</span>`;
+}
 
 export interface ExportOptions {
   quality: ExportQuality;
@@ -130,9 +153,15 @@ export async function readAlbumFile(html: string): Promise<{ manifest: AlbumMani
   }
   if (manifest?.format !== ALBUM_FORMAT || typeof manifest.version !== 'number' || manifest.version > ALBUM_FORMAT_VERSION) return null;
   if (!Array.isArray(manifest.photos)) return null;
+  // Ratings are optional: files from before ratings have none, and anything malformed is dropped, not fatal.
+  manifest.photos = manifest.photos.map((entry) => {
+    const { rating, favorite, ...rest } = entry;
+    return { ...rest, ...(isRating(rating) ? { rating } : {}), ...(favorite === true ? { favorite: true } : {}) };
+  });
   const photos: Blob[] = [];
   for (const [index, entry] of manifest.photos.entries()) {
-    const data = doc.getElementById(`p${index}`)?.textContent?.trim();
+    const el = doc.getElementById(`p${index}`);
+    const data = manifest.version >= 2 ? el?.getAttribute('src')?.replace(/^data:[^,]*;base64,/, '') : el?.textContent?.trim();
     if (!data) throw new Error(`Photo ${index + 1} is missing from the file.`);
     const binary = atob(data);
     const bytes = new Uint8Array(binary.length);
@@ -147,16 +176,12 @@ export async function readAlbumFile(html: string): Promise<{ manifest: AlbumMani
 /** Builds the file in parts, so the caller can hand a Blob to the save dialog without one giant string. */
 export async function exportAlbum(album: Album, options: ExportOptions): Promise<Blob> {
   const load = options.load ?? loadOriginal;
-  const meta = [escapeHtml(album.place), dateLabel(album.date), `${album.photos.length} 张照片`].filter(Boolean).join(' · ');
-  // The visible page comes first, so the title and layout show while the browser is still reading the photos.
-  const pages = album.photos.map((photo, index) => {
-    const caption = escapeHtml(photo.caption);
-    const stamp = photoStamp(photo.takenAt, album.date);
-    return `<figure class="slide" data-i="${index}" style="--ar:${(photo.width / photo.height).toFixed(4)}"><div class="ph" style="aspect-ratio:${photo.width}/${photo.height}"><img alt="${caption}"></div><figcaption><span class="cap">${caption}</span><span class="side">${stamp ? `<time class="stamp" datetime="${stamp.replace(/\//g, '-')}">${stamp}</time>` : ''}<span>${index + 1} / ${album.photos.length}</span></span></figcaption></figure>`;
-  });
+  const total = album.photos.length;
+  const meta = [escapeHtml(album.place), dateLabel(album.date), `${total} 张照片`].filter(Boolean).join(' · ');
+  // The title comes first, so it shows while the browser is still reading the photos.
   const fontText = [album.title, ...album.photos.map((photo) => photo.caption)].join('');
   const fontCss = await (options.fonts ?? exportFontCss)(fontText).catch(() => '');
-  const parts: BlobPart[] = [head(album.title, meta, fontCss), body(pages)];
+  const parts: BlobPart[] = [head(album.title, meta, fontCss), '<main class="track" id="track" tabindex="0" aria-label="照片">\n'];
   const manifest: AlbumManifest = {
     format: ALBUM_FORMAT,
     version: ALBUM_FORMAT_VERSION,
@@ -179,20 +204,32 @@ export async function exportAlbum(album: Album, options: ExportOptions): Promise
       }
       blob = shrunk;
     }
+    const type = blob.type || photo.type;
     manifest.photos.push({
       caption: photo.caption,
-      type: blob.type || photo.type,
+      type,
       width,
       height,
       bytes: blob.size,
       ...(photo.takenAt ? { takenAt: photo.takenAt } : {}),
+      ...(isRating(photo.rating) ? { rating: photo.rating } : {}),
+      ...(photo.favorite ? { favorite: true } : {}),
       sha256: await sha256(blob),
     });
+    const caption = escapeHtml(photo.caption);
+    // The first photo loads right away; the rest wait until they come near the screen.
+    const lazy = index === 0 ? '' : ' loading="lazy"';
     // Each photo becomes its own Blob right away, so its text can be freed (and spilled to disk by the browser).
-    parts.push(new Blob([`<script type="text/plain" id="p${index}" data-type="${escapeHtml(blob.type || photo.type)}">`, await toBase64(blob), '</script>\n']));
-    options.onProgress?.(index + 1, album.photos.length);
+    const stamp = photoStamp(photo.takenAt, album.date);
+    parts.push(new Blob([
+      `<figure class="slide" style="--ar:${(width / height).toFixed(4)}"><div class="ph" style="aspect-ratio:${width}/${height}">`,
+      `<img id="p${index}" alt="${caption}" width="${width}" height="${height}" decoding="async"${lazy} src="data:${escapeHtml(type)};base64,`,
+      await toBase64(blob),
+      `"></div><figcaption><span class="cap">${caption}</span><span class="side">${stamp ? `<time class="stamp" datetime="${stamp.replace(/\//g, '-')}">${stamp}</time>` : ''}${ratingHtml(photo)}<span>${index + 1} / ${total}</span></span></figcaption></figure>\n`,
+    ]));
+    options.onProgress?.(index + 1, total);
   }
-  parts.push(`<script type="application/json" id="tt-album">${scriptJson(manifest)}</script>\n`, TAIL);
+  parts.push('</main>\n', NAV, `<script type="application/json" id="tt-album">${scriptJson(manifest)}</script>\n`, TAIL);
   return new Blob(parts, { type: 'text/html;charset=utf-8' });
 }
 
@@ -215,38 +252,35 @@ header p{margin:8px 0 0;color:var(--muted)}
 .track::-webkit-scrollbar{display:none}
 .slide{flex:0 0 min(960px,calc(100% - 44px),calc(78vh * var(--ar,1.5)));scroll-snap-align:center;margin:0}
 .ph{position:relative;border-radius:16px;overflow:hidden;background:var(--bg2)}
-.ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .4s}
-.ph img.on{opacity:1}
-figcaption{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:14px 4px 0;font-size:15px}
+.ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+figcaption{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 4px 0;font-size:15px}
 .cap{font-family:'tt-text','Kaiti SC','STKaiti',-apple-system,'PingFang SC',sans-serif;font-size:17px}
 .side{display:flex;align-items:baseline;gap:14px;color:var(--muted);white-space:nowrap;font-size:14px}
 .stamp{font-family:'tt-date',ui-monospace,monospace;font-size:12px;letter-spacing:.12em}
-nav{display:flex;justify-content:center;gap:16px;padding:24px 0 48px}
+.cap{flex:1}
+.side>span:last-child{color:var(--muted);white-space:nowrap}
+.rt{color:var(--muted);letter-spacing:.08em;white-space:nowrap}
+.rt b{color:#ff9f0a;font-weight:400}
+.rt i{color:#e30000;font-style:normal;margin-left:6px}
+nav{display:none;justify-content:center;gap:16px;padding:24px 0 48px}
+.js nav{display:flex}
 button{width:44px;height:44px;border:0;border-radius:50%;background:var(--fill);color:var(--ink);font-size:20px;cursor:pointer}
 button:disabled{opacity:.3;cursor:default}
-@media (prefers-reduced-motion:reduce){.ph img{transition:none}}
 </style>
 </head>
 <body>
 <header><h1>${escapeHtml(title)}</h1><p>${meta}</p></header>
 `;
 
-const body = (pages: string[]) => `<main class="track" id="track" tabindex="0" aria-label="照片">
-${pages.join('\n')}
-</main>
-<nav><button id="prev" aria-label="上一张">‹</button><button id="next" aria-label="下一张">›</button></nav>
+/** Without scripts the photos still scroll by touch; the buttons only appear where they work. */
+const NAV = `<nav><button id="prev" aria-label="上一张">‹</button><button id="next" aria-label="下一张">›</button></nav>
 `;
 
 const TAIL = `<script>
 (function(){
-var t=document.getElementById('track'),s=[].slice.call(t.children),urls={},cur=0;
-function url(i){if(urls[i])return urls[i];var el=document.getElementById('p'+i);if(!el)return '';
- var b=atob(el.textContent.trim()),a=new Uint8Array(b.length);for(var k=0;k<b.length;k++)a[k]=b.charCodeAt(k);
- return urls[i]=URL.createObjectURL(new Blob([a],{type:el.getAttribute('data-type')||'image/jpeg'}));}
-function load(i){var img=s[i]&&s[i].querySelector('img');if(!img||img.src)return;img.onload=function(){img.classList.add('on')};img.src=url(i);}
-function unload(i){var img=s[i]&&s[i].querySelector('img');if(!img||!img.src)return;img.removeAttribute('src');img.classList.remove('on');URL.revokeObjectURL(urls[i]);delete urls[i];}
-function show(i){cur=i;for(var k=0;k<s.length;k++){if(Math.abs(k-i)<=1)load(k);else if(Math.abs(k-i)>3)unload(k);}
- document.getElementById('prev').disabled=i===0;document.getElementById('next').disabled=i>=s.length-1;}
+document.documentElement.className+=' js';
+var t=document.getElementById('track'),s=[].slice.call(t.children),cur=0;
+function show(i){cur=i;document.getElementById('prev').disabled=i===0;document.getElementById('next').disabled=i>=s.length-1;}
 function current(){var c=t.scrollLeft+t.clientWidth/2,best=0,d=1e9;s.forEach(function(el,i){var m=Math.abs(el.offsetLeft+el.offsetWidth/2-c);if(m<d){d=m;best=i}});return best;}
 function go(i){if(i<0||i>=s.length)return;s[i].scrollIntoView({behavior:'smooth',inline:'center',block:'nearest'});}
 var raf=0;t.addEventListener('scroll',function(){cancelAnimationFrame(raf);raf=requestAnimationFrame(function(){var i=current();if(i!==cur)show(i)})},{passive:true});

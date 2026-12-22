@@ -34,4 +34,20 @@ describe('reducer', () => {
     expect(state.openAlbumId).toBeNull();
     expect(state.albums.some((item) => item.id === 'a1')).toBe(false);
   });
+
+  it('rates and favourites a photo, and clears both', () => {
+    let state = reducer(createInitialState(), { type: 'create_album', id: 'a1' });
+    state = reducer(state, { type: 'add_photos', albumId: 'a1', photos: [photo('p1'), photo('p2')] });
+    state = reducer(state, { type: 'rate_photo', albumId: 'a1', photoId: 'p1', rating: 4 });
+    state = reducer(state, { type: 'set_favorite', albumId: 'a1', photoId: 'p1', favorite: true });
+    state = reducer(state, { type: 'rate_photo', albumId: 'a1', photoId: 'p2', rating: 9 });
+    let [p1, p2] = state.albums[0].photos;
+    expect(p1).toMatchObject({ rating: 4, favorite: true });
+    expect(p2.rating).toBeUndefined();
+    state = reducer(state, { type: 'rate_photo', albumId: 'a1', photoId: 'p1', rating: 0 });
+    state = reducer(state, { type: 'set_favorite', albumId: 'a1', photoId: 'p1', favorite: false });
+    [p1] = state.albums[0].photos;
+    expect('rating' in p1).toBe(false);
+    expect('favorite' in p1).toBe(false);
+  });
 });

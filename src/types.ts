@@ -12,6 +12,10 @@ export interface Photo {
   src?: string;
   /** Capture time from the camera, "2026-11-08T07:12:30", when known. */
   takenAt?: string;
+  /** The person's rating, 1 to 5 stars. Missing means not rated yet. */
+  rating?: number;
+  /** Marked as a favourite (heart). */
+  favorite?: boolean;
 }
 
 export interface Album {
@@ -40,4 +44,11 @@ export type Action =
   | { type: 'add_photos'; albumId: string; photos: Photo[] }
   | { type: 'remove_photo'; albumId: string; photoId: string }
   | { type: 'move_photo'; albumId: string; photoId: string; to: number }
-  | { type: 'set_caption'; albumId: string; photoId: string; caption: string };
+  | { type: 'set_caption'; albumId: string; photoId: string; caption: string }
+  /** 0 clears the rating. */
+  | { type: 'rate_photo'; albumId: string; photoId: string; rating: number }
+  | { type: 'set_favorite'; albumId: string; photoId: string; favorite: boolean };
+
+/** A star rating is a whole number from 1 to 5. */
+export const isRating = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5;
